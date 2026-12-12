@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#f6f6f8">
+<link rel="icon" href="data:,">
+<title>Slide remote</title>
+<style>
+:root{--bg:#f6f6f8;--ink:#15151b;--mid:#6b6b78;--line:#dcdce3;--accent:#3b5bdb;--card:#fff;--ok:#1f9d5b;--warn:#d98a00}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:manipulation;-webkit-text-size-adjust:100%}
+body{padding:max(14px,env(safe-area-inset-top)) 14px max(18px,env(safe-area-inset-bottom));max-width:520px;margin:0 auto;min-height:100dvh}
+button{font:inherit;color:inherit;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.hide{display:none!important}
+#login{display:flex;flex-direction:column;gap:14px;padding-top:12vh}
+#login h1{margin:0;font-size:26px}#login p{margin:0;color:var(--mid);font-size:15px;line-height:1.5}
+#pw{font:inherit;font-size:18px;padding:16px;border-radius:14px;border:1.5px solid var(--line);background:#fff;outline:none;width:100%}
+#pw:focus{border-color:var(--accent)}
+.primary{background:var(--accent);color:#fff;border:0;border-radius:14px;font-weight:700;padding:16px;font-size:17px}
+#err{color:#c0392b;font-size:14px;min-height:18px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:#fff;border:1px solid var(--line);font-weight:700;font-size:14px}
+.pill i{width:10px;height:10px;border-radius:50%;background:var(--warn)}
+.pill.ok i{background:var(--ok)}
+.small{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 14px;font-weight:700;font-size:14px}
+.now{margin:12px 0 10px;background:var(--ink);color:#f6f6f8;border-radius:18px;padding:14px 16px}
+.now .n{font-size:40px;font-weight:700;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.now .n span{color:#9a9aa8;font-size:24px}
+.now .t{font-size:15px;line-height:1.35;margin-top:2px;color:#e4e4ea}
+.pad{display:grid;grid-template-columns:1fr 1.7fr;gap:10px}
+.pad button{height:128px;border-radius:20px;border:0;font-weight:700;font-size:26px;letter-spacing:.5px}
+#prev{background:#fff;border:2px solid var(--ink)}
+#next{background:var(--accent);color:#fff;font-size:34px}
+.pad button:active{transform:scale(.97);filter:brightness(.92)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:12px}
+.card h2{margin:0 0 6px;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--mid)}
+#notes{white-space:pre-wrap;font-size:16px;line-height:1.5;max-height:250px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+#notes.empty{color:var(--mid)}
+.timer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#tm{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+#tl{font-size:13px;color:var(--mid)}#tl.warn{color:var(--warn)}#tl.over{color:#c0392b;font-weight:700}
+.tb{display:flex;gap:6px}.tb button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 12px;font-weight:700;font-size:14px}
+#tstart{background:var(--ink);color:#fff;border-color:var(--ink)}
+.jump{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;max-height:220px;overflow-y:auto}
+.jump button{height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}
+.jump button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+.foot{display:flex;justify-content:space-between;margin-top:14px}
+.link{background:none;border:0;color:var(--mid);font-size:13px;text-decoration:underline;padding:6px 0}
+</style></head>
+<body>
+<section id="login">
+  <h1>Slide remote</h1>
+  <p>Type the session password you entered on the presenter page.</p>
+  <input id="pw" type="password" placeholder="Session password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div id="err"></div>
+  <button class="primary" id="go">Pair</button>
+</section>
+<main id="app" class="hide">
+  <div class="top"><div class="pill" id="pill"><i></i><span id="pt">Waiting for presenter</span></div><button class="small" id="sync">Sync</button></div>
+  <div class="now"><div class="n"><b id="cn">--</b> <span id="ctw">/ <em style="font-style:normal" id="ct">?</em></span></div><div class="t" id="title">Waiting for the presenter page…</div></div>
+  <div class="pad"><button id="prev">PREV</button><button id="next">NEXT</button></div>
+  <div class="card"><h2>Speaker notes</h2><div id="notes" class="empty">Notes appear when the presenter page answers.</div></div>
+  <div class="card"><h2 id="th">Talk timer</h2>
+    <div class="timer"><div><div id="tm">00:00</div><div id="tl"></div></div>
+    <div class="tb"><button id="tstart">Start</button><button id="treset">Reset</button></div></div></div>
+  <div class="card" id="jcard"><h2>Jump to slide</h2><div class="jump" id="jump"></div></div>
+  <div class="foot"><button class="link" id="chg">Change password</button><span style="font-size:12px;color:var(--mid)">Keep this page open</span></div>
+</main>
+<div id="toast"></div>
+<script src="remote-config.js"></script>
+<script src="remote-core.js"></script>
+<script>
+(function(){
+'use strict';
+var R=window.SlideRemote,$=function(i){return document.getElementById(i)};
+if(!R||!window.crypto||!crypto.subtle){
+  $('err').textContent='Secure context needed: open this page over HTTPS (or localhost).';
+  $('go').disabled=true;return;
+}
+var KEY=R.KEY,DEFAULT_MIN=30;
+var ch=null,notes={},slideCount=0,cur=0,lastPresenter=0,wake=null,hb=null,toastT=null,pend=null,targetSec=DEFAULT_MIN*60;
+function toast(t){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){e.classList.remove('on')},2200)}
+
+/* speaker-notes.json: either [{title,notes}, ...] or {targetMinutes, slides:[{title,notes}, ...]}.
+   A slide entry may carry "slide": N to pin it to a number; otherwise array position is used. */
+fetch('speaker-notes.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){
+  var list=Array.isArray(j)?j:(j&&Array.isArray(j.slides)?j.slides:[]);
+  list.forEach(function(s,i){if(s&&typeof s==='object')notes[parseInt(s.slide,10)||i+1]=s});
+  var tm=j&&!Array.isArray(j)?parseFloat(j.targetMinutes):NaN;
+  if(tm>0)targetSec=Math.round(tm*60);
+  if(list.length&&!slideCount)slideCount=list.length;
+  buildJump();render();tick();
+}).catch(function(){});
+
+var jp=$('jump');
+function buildJump(){
+  var total=slideCount;jp.textContent='';
+  $('jcard').classList.toggle('hide',!total);
+  $('ct').textContent=total||'?';
+  for(var k=1;k<=total;k++){var b=document.createElement('button');b.textContent=k;b.dataset.n=k;jp.appendChild(b)}
+}
+jp.addEventListener('click',function(e){var b=e.target.closest('button');if(b)cmd({a:'goto',n:+b.dataset.n})});
+function render(){
+  $('cn').textContent=cur?String(cur).padStart(2,'0'):'--';
+  var s=notes[cur];
+  $('title').textContent=cur?((s&&s.title)||'Slide '+cur):'Waiting for the presenter page…';
+  if(cur){
+    var nt=$('notes'),has=!!(s&&s.notes),txt=has?s.notes:'No notes for this slide.';
+    nt.classList.toggle('empty',!has);
+    if(nt.textContent!==txt){nt.textContent=txt;nt.scrollTop=0}
+  }
+  Array.prototype.forEach.call(jp.children,function(b){b.classList.toggle('on',+b.dataset.n===cur)});
+}
+function pill(){
+  var ok=ch&&ch.live&&lastPresenter&&Date.now()-lastPresenter<130000;
+  $('pill').classList.toggle('ok',!!ok);
+  $('pt').textContent=ok?'Connected':(ch&&ch.live?'Waiting for presenter':'Reconnecting…');
+}
+function onMsg(m){
+  if(m.a!=='state')return;
+  lastPresenter=Date.now();var n=parseInt(m.n,10),t=parseInt(m.total,10);
+  if(t>0&&t!==slideCount){slideCount=t;buildJump()}
+  if(n>=1){cur=n;render()}
+  if(pend)pend=null;
+  pill();
+}
+function cmd(o){
+  if(navigator.vibrate)navigator.vibrate(12);
+  if(!ch)return;pend=Date.now();
+  ch.send(o).then(function(ok){if(ok){var t=pend;setTimeout(function(){if(pend&&pend===t&&Date.now()-lastPresenter>2500)toast('No reply from the presenter page yet')},2600)}});
+}
+$('next').addEventListener('click',function(){cmd({a:'next'})});
+$('prev').addEventListener('click',function(){cmd({a:'prev'})});
+$('sync').addEventListener('click',function(){if(ch){ch.reconnect();ch.send({a:'ping'});toast('Syncing…')}});
+function connect(keys){
+  $('login').classList.add('hide');$('app').classList.remove('hide');
+  if(ch)ch.stop();
+  ch=new R.Channel(keys,'remote',{
+    onstatus:function(live){pill();if(live)ch.send({a:'hello'})},
+    onmessage:onMsg,
+    onerror:function(w){toast(w==='rate-limit'?'Relay rate limit, wait a moment':'Send failed, check network')}
+  });
+  ch.start();pill();
+  clearInterval(hb);hb=setInterval(function(){pill();if(!document.hidden&&ch&&ch.live)ch.send({a:'ping'})},60000);
+  getWake();
+}
+function leave(){sessionStorage.removeItem(KEY);if(ch){ch.stop();ch=null}clearInterval(hb);lastPresenter=0;cur=0;render();$('app').classList.add('hide');$('login').classList.remove('hide');$('pw').value='';$('pw').focus()}
+$('chg').addEventListener('click',leave);
+async function pair(){
+  var pw=$('pw').value;if(pw.length<6){$('err').textContent='Use at least 6 characters.';return}
+  $('err').textContent='';$('go').disabled=true;
+  try{var keys=await R.deriveFromPassword(pw);sessionStorage.setItem(KEY,keys.raw);$('pw').value='';connect(keys)}
+  finally{$('go').disabled=false}
+}
+$('go').addEventListener('click',pair);
+$('pw').addEventListener('keydown',function(e){if(e.key==='Enter')pair()});
+var saved=sessionStorage.getItem(KEY);
+if(saved)R.deriveFromRaw(saved).then(connect).catch(function(){sessionStorage.removeItem(KEY)});
+
+/* Screen Wake Lock: keeps the phone awake while this page is open */
+async function getWake(){try{if('wakeLock' in navigator&&!wake&&!document.hidden){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',function(){wake=null})}}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&ch){getWake();ch.reconnect();ch.send({a:'hello'})}});
+addEventListener('online',function(){if(ch){ch.reconnect();ch.send({a:'hello'})}});
+
+/* Timer: state lives in localStorage so a page reload keeps it */
+var TK='slide-remote-timer',T;
+try{T=JSON.parse(localStorage.getItem(TK))}catch(e){}
+if(!T||typeof T.acc!=='number')T={run:false,acc:0,at:0};
+function elapsed(){return T.acc+(T.run?(Date.now()-T.at)/1000:0)}
+function fmt(s){s=Math.max(0,Math.floor(s));var m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function tick(){
+  var e=elapsed();$('tm').textContent=fmt(e);
+  $('th').textContent='Talk timer · target '+fmt(targetSec);
+  var l=targetSec-e,tl=$('tl');
+  tl.textContent=l>=0?fmt(l)+' left':'+'+fmt(-l)+' over';
+  tl.className=l<0?'over':(l<300?'warn':'');
+  $('tstart').textContent=T.run?'Pause':(T.acc>0?'Resume':'Start');
+}
+function save(){localStorage.setItem(TK,JSON.stringify(T))}
+$('tstart').addEventListener('click',function(){if(T.run){T.acc=elapsed();T.run=false}else{T.at=Date.now();T.run=true}save();tick()});
+$('treset').addEventListener('click',function(){T={run:false,acc:0,at:0};save();tick()});
+setInterval(tick,500);tick();
+buildJump();render();
+})();
+</script>
+</body></html>

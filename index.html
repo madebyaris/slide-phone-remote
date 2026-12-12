@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Slide Phone Remote · demo deck</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0f0f14;color:#f5f5f7;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+.slide{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;padding:8vh 9vw}
+.slide.active{display:flex}
+h1{font-size:clamp(36px,6vw,84px);margin:0 0 .3em;line-height:1.05;letter-spacing:-.02em}
+p,li{font-size:clamp(18px,2.4vw,34px);line-height:1.45;color:#c9c9d3;max-width:28em;margin:.2em 0}
+ol,ul{padding-left:1.1em;margin:0}
+code{background:#1d1d27;padding:.1em .35em;border-radius:6px;color:#9db0ff;font-size:.9em}
+.accent{color:#7d94ff}
+#count{position:fixed;right:24px;bottom:18px;font-size:14px;color:#6f6f7d;font-variant-numeric:tabular-nums}
+</style></head>
+<body>
+<section class="slide active" id="s1"><h1>Slide <span class="accent">Phone Remote</span></h1><p>Control any HTML deck from your phone. Password pairing, live speaker notes, talk timer.</p></section>
+<section class="slide" id="s2"><h1>Pair in 3 steps</h1><ol><li>Open this deck with <code>?remote=1</code> and choose a password.</li><li>Open <code>/remote</code> on your phone.</li><li>Type the same password.</li></ol></section>
+<section class="slide" id="s3"><h1>Signed, not guessed</h1><p>The password becomes a private topic and a signing key. Commands from anyone without the password are ignored.</p></section>
+<section class="slide" id="s4"><h1>Any HTML deck</h1><p>Add two script tags. The remote sends arrow keys and reads the <code>#N</code> hash. Other decks can set <code>SLIDE_REMOTE_ADAPTER</code>.</p></section>
+<section class="slide" id="s5"><h1>Try it now</h1><p>Press NEXT, PREV, or a slide number on your phone. Your notes are on the phone only.</p></section>
+<div id="count"></div>
+<script>
+(function(){
+var slides=document.querySelectorAll('.slide'),n=slides.length,cur=1,count=document.getElementById('count');
+function show(i){
+  cur=Math.min(n,Math.max(1,i));
+  slides.forEach(function(s,k){s.classList.toggle('active',k===cur-1)});
+  count.textContent=cur+' / '+n;
+  if(location.hash!=='#'+cur)history.replaceState(null,'','#'+cur);
+}
+function fromHash(){var m=location.hash.match(/(\d+)$/);show(m?parseInt(m[1],10):1)}
+addEventListener('hashchange',fromHash);
+addEventListener('keydown',function(e){
+  if(e.key==='ArrowRight'||e.key==='PageDown'||e.key===' ')show(cur+1);
+  else if(e.key==='ArrowLeft'||e.key==='PageUp')show(cur-1);
+  else if(e.key==='Home')show(1);else if(e.key==='End')show(n);
+});
+addEventListener('click',function(e){if(!e.target.closest('#sr-dot,#sr-pop,#sr-ov'))show(cur+1)});
+fromHash();
+})();
+</script>
+<!-- Remote control. Inert unless the URL has ?remote=1 -->
+<script src="remote-config.js"></script>
+<script src="remote-core.js"></script>
+<script src="presenter-ui.js"></script>
+</body></html>
