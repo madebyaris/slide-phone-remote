@@ -19,7 +19,9 @@ No server of your own, no build step, no dependencies. Plain JavaScript and one 
 2. Each device runs the password through **PBKDF2-SHA256, 150,000 rounds**. The salt contains a namespace made from a prefix plus `location.origin`, so decks on different sites do not share a channel even with the same password.
 3. The result is split into two parts. One part is hashed into a private topic name on the relay. The other is an **HMAC-SHA256** key.
 4. Every command and state update is signed with the HMAC key. Messages with a bad signature are dropped. Messages older than **10 minutes** are dropped, and each message ID is accepted once per page session.
-5. Transport is HTTPS (POST to send, Server-Sent Events to receive) to the relay. The default relay is [ntfy.sh](https://ntfy.sh).
+5. Transport: two independent relays run at the same time and the first delivery wins. (a) [ntfy.sh](https://ntfy.sh) over HTTPS: POST to send, Server-Sent Events to receive, and a 5-second short-poll fallback if SSE is blocked or stalls. (b) MQTT over secure WebSocket on a public broker. Optionally (c) your own same-origin proxy, `api/relay.js` (Vercel Edge Function), which forwards only your hashed topics to ntfy.sh.
+6. Both pages show a **pair code** (4 characters derived from your key). If the codes differ, the passwords differ. Passwords are trimmed and Unicode-normalised, and both inputs turn off iOS auto-capitalise and autocorrect. There is a Show password toggle.
+7. **QR pairing:** on the presenter page click the status dot, then *QR for phone*. The phone camera opens `remote.html#k=<key>`, and the phone pairs without typing. The key sits in the URL fragment (never sent to a server), and the QR hides itself after 45 s. Do not show it on a projector.
 
 What this does and does not protect:
 
@@ -103,9 +105,29 @@ Then:
 
 The laptop and phone must open the **same origin** (same domain). If you need them to differ, set `origin` in `remote-config.js` to one fixed value on both.
 
+## Troubleshooting
+
+Open **Connection details** on the phone page, or click the dot on the presenter page. They show each relay (live, reconnecting, `429 rate limited`), the last send result and a short log.
+
+- Pair codes differ: the passwords differ. Use Show password, or pair with the QR code.
+- Phone says *Waiting for Mac*: the presenter page is not open with `?remote=1`, or it is on a different origin (see below).
+- Phone says *Sent, no reply from Mac*: the message left the phone but the Mac did not answer in 3 s. Check the codes.
+- iOS suspends background pages. When you come back, the page reconnects by itself. *Sync* forces it.
+- There is **no heartbeat**. A message is sent only on connect, on *Sync*, and for each tap or slide change, so the daily relay quota lasts.
+
+## Same-origin proxy (optional, Vercel)
+
+Some networks block `ntfy.sh` or share one public IP between many users (mobile carriers), which can trigger ntfy's per-IP rate limit. `api/relay.js` is an Edge Function that forwards only `sr-<48 hex>` topics to ntfy.sh. Enable it in `remote-config.js`:
+
+~~~js
+window.SLIDE_REMOTE_CONFIG = { relays: ['/api/relay', 'https://ntfy.sh'] };
+~~~
+
+and route it in `vercel.json` (included): `/api/relay/(.*)` to `/api/relay.js?p=$1`. Both relays run in parallel, so one failing does not matter.
+
 ## Custom relay and self-hosted ntfy
 
-The default relay is the public `https://ntfy.sh`. Anonymous use is limited to **250 messages per IP address per day**. A one-hour talk uses roughly 100 to 200. Do a short test, not a long rehearsal, from the same network on the day.
+The default relay is the public `https://ntfy.sh`. Anonymous use is limited to **250 messages per IP address per day** (and a burst limit of 60 requests, refilling one per 5 s). With no heartbeat, a one-hour talk uses about 2 messages per slide change. The MQTT relay and the optional proxy are separate fallbacks.
 
 To use your own [ntfy](https://docs.ntfy.sh/install/) server, edit `remote-config.js`:
 
@@ -122,7 +144,9 @@ The server must be reachable over HTTPS and allow anonymous read and write. Topi
 
 | File | Purpose |
 | --- | --- |
-| `remote-core.js` | Key derivation, signing, relay transport |
+| `remote-core.js` | Key derivation, signing, relay transports (ntfy SSE + poll, MQTT) |
+| `api/relay.js` | Optional same-origin proxy to ntfy.sh (Vercel Edge) |
+| `qr.js` | QR generator ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT), loaded only when you click *QR for phone* |
 | `presenter-ui.js` | Laptop side: password prompt, status dot, slide control |
 | `remote.html` | Phone controller |
 | `remote-config.js` | Relay URL and namespace prefix |
@@ -134,7 +158,8 @@ The server must be reachable over HTTPS and allow anonymous read and write. Topi
 
 - Each state update and command is one relay message. Slow networks can delay a slide change by a second or two.
 - If the relay is down, the laptop keyboard still works.
-- Tested with Chrome. Safari on iOS needs 16.4 or newer for Wake Lock.
+- Tested in Chromium and WebKit (Playwright). Public MQTT brokers use ports 8084/8884, which some networks block; the ntfy relays use port 443. Safari on iOS needs 16.4 or newer for Wake Lock.
+- Short-poll fallback delivers in up to 5 s.
 
 ## License
 

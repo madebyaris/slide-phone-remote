@@ -1,5 +1,11 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/api/relay/:path*",
+      "destination": "/api/relay.js?p=:path*"
+    }
+  ],
   "headers": [
     {
       "source": "/remote",
@@ -15,7 +21,7 @@
       ]
     },
     {
-      "source": "/(remote-core|presenter-ui|remote-config)\\.js",
+      "source": "/(remote-core|presenter-ui|remote-config|qr)\\.js",
       "headers": [
         {
           "key": "Cache-Control",

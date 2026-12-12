@@ -49,17 +49,33 @@ button{font:inherit;color:inherit;touch-action:manipulation;-webkit-user-select:
 #toast.on{opacity:1}
 .foot{display:flex;justify-content:space-between;margin-top:14px}
 .link{background:none;border:0;color:var(--mid);font-size:13px;text-decoration:underline;padding:6px 0}
+
+.pill.bad i{background:#c0392b}
+.codechip{font-size:12px;color:var(--mid);margin:6px 2px 0}
+.codechip b{color:var(--ink);letter-spacing:1px}
+.show{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--mid)}
+.show input{width:20px;height:20px}
+details.dbg{margin-top:12px;font-size:13px;color:var(--mid)}
+details.dbg summary{cursor:pointer;padding:6px 0}
+details.dbg .row{display:flex;gap:6px;align-items:baseline;margin:2px 0}
+details.dbg .g{color:var(--ok)}details.dbg .a{color:var(--warn)}
+#log{margin:6px 0 0;max-height:150px;overflow:auto;font:11px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px}
+
 </style></head>
 <body>
 <section id="login">
-  <h1>Slide remote</h1>
-  <p>Type the session password you entered on the presenter page.</p>
-  <input id="pw" type="password" placeholder="Session password" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <h1 id="h1">Slide remote</h1>
+  <p>Type the session password you entered on the presenter page. Capital letters and spaces count, so use the eye to check what you typed.</p>
+  <form id="lf" autocomplete="off" style="display:contents">
+  <input id="pw" type="password" name="session-secret" placeholder="Session password" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+  <label class="show"><input id="showpw" type="checkbox"> Show password</label>
   <div id="err"></div>
-  <button class="primary" id="go">Pair</button>
+  <button class="primary" id="go" type="submit">Pair</button>
+  </form>
 </section>
 <main id="app" class="hide">
-  <div class="top"><div class="pill" id="pill"><i></i><span id="pt">Waiting for presenter</span></div><button class="small" id="sync">Sync</button></div>
+  <div class="top"><div class="pill" id="pill"><i></i><span id="pt">Connecting…</span></div><button class="small" id="sync">Sync</button></div>
+  <div class="codechip">Pair code <b id="code">----</b> · must match the code shown on the presenter page</div>
   <div class="now"><div class="n"><b id="cn">--</b> <span id="ctw">/ <em style="font-style:normal" id="ct">?</em></span></div><div class="t" id="title">Waiting for the presenter page…</div></div>
   <div class="pad"><button id="prev">PREV</button><button id="next">NEXT</button></div>
   <div class="card"><h2>Speaker notes</h2><div id="notes" class="empty">Notes appear when the presenter page answers.</div></div>
@@ -67,6 +83,7 @@ button{font:inherit;color:inherit;touch-action:manipulation;-webkit-user-select:
     <div class="timer"><div><div id="tm">00:00</div><div id="tl"></div></div>
     <div class="tb"><button id="tstart">Start</button><button id="treset">Reset</button></div></div></div>
   <div class="card" id="jcard"><h2>Jump to slide</h2><div class="jump" id="jump"></div></div>
+  <details class="dbg" id="dbg"><summary>Connection details</summary><div id="tr"></div><div class="row">Last send: <span id="ls">–</span></div><div class="row">Presenter last heard: <span id="lh">never</span></div><pre id="log"></pre></details>
   <div class="foot"><button class="link" id="chg">Change password</button><span style="font-size:12px;color:var(--mid)">Keep this page open</span></div>
 </main>
 <div id="toast"></div>
@@ -80,9 +97,11 @@ if(!R||!window.crypto||!crypto.subtle){
   $('err').textContent='Secure context needed: open this page over HTTPS (or localhost).';
   $('go').disabled=true;return;
 }
-var KEY=R.KEY,DEFAULT_MIN=30;
-var ch=null,notes={},slideCount=0,cur=0,lastPresenter=0,wake=null,hb=null,toastT=null,pend=null,targetSec=DEFAULT_MIN*60;
-function toast(t){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){e.classList.remove('on')},2200)}
+var CFG=R.CONFIG||{},KEY=R.KEY,DEFAULT_MIN=parseFloat(CFG.targetMinutes)||30;
+if(CFG.title)document.title=$('h1').textContent=CFG.title;
+if(CFG.theme)Object.keys(CFG.theme).forEach(function(k){document.documentElement.style.setProperty('--'+k,CFG.theme[k])});
+var ch=null,keys=null,notes={},slideCount=parseInt(CFG.total,10)||0,cur=0,lastPresenter=0,wake=null,toastT=null,pendAt=0,noReply=false,targetSec=DEFAULT_MIN*60;
+function toast(t,ms){var e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){e.classList.remove('on')},ms||2400)}
 
 /* speaker-notes.json: either [{title,notes}, ...] or {targetMinutes, slides:[{title,notes}, ...]}.
    A slide entry may carry "slide": N to pin it to a number; otherwise array position is used. */
@@ -114,56 +133,84 @@ function render(){
   }
   Array.prototype.forEach.call(jp.children,function(b){b.classList.toggle('on',+b.dataset.n===cur)});
 }
+/* Status pill: says what is true right now, never a guess. */
 function pill(){
-  var ok=ch&&ch.live&&lastPresenter&&Date.now()-lastPresenter<130000;
-  $('pill').classList.toggle('ok',!!ok);
-  $('pt').textContent=ok?'Connected':(ch&&ch.live?'Waiting for presenter':'Reconnecting…');
+  var st=ch?ch.status():[],live=ch&&ch.live,heard=!!lastPresenter,txt,cls='';
+  if(!ch){txt='Not paired'}
+  else if(!live){txt=st.some(function(t){return /429/.test(t.note)})?'Relay rate limited':'Reconnecting…';cls='bad'}
+  else if(noReply){txt='Sent, no reply from Mac';cls='bad'}
+  else if(!heard){txt='Waiting for Mac'}
+  else{txt='Connected to Mac';cls='ok'}
+  $('pill').className='pill '+cls;$('pt').textContent=txt;
+  $('tr').innerHTML=st.map(function(t){return '<div class="row"><span class="'+(t.live?'g':'a')+'">'+(t.live?'●':'○')+'</span> '+t.name+': '+t.note.replace(/[<>&]/g,'')+'</div>'}).join('');
+  $('ls').textContent=(ch&&ch.lastSend)||'–';
+  $('lh').textContent=lastPresenter?Math.round((Date.now()-lastPresenter)/1000)+' s ago':'never';
+  var lg=R.getLog();$('log').textContent=lg.slice(-14).join('\n');
 }
 function onMsg(m){
   if(m.a!=='state')return;
-  lastPresenter=Date.now();var n=parseInt(m.n,10),t=parseInt(m.total,10);
+  lastPresenter=Date.now();noReply=false;pendAt=0;
+  var n=parseInt(m.n,10),t=parseInt(m.total,10);
   if(t>0&&t!==slideCount){slideCount=t;buildJump()}
   if(n>=1){cur=n;render()}
-  if(pend)pend=null;
   pill();
 }
+/* Every tap is one message. After 3 s without a state reply we say so on screen. */
 function cmd(o){
   if(navigator.vibrate)navigator.vibrate(12);
-  if(!ch)return;pend=Date.now();
-  ch.send(o).then(function(ok){if(ok){var t=pend;setTimeout(function(){if(pend&&pend===t&&Date.now()-lastPresenter>2500)toast('No reply from the presenter page yet')},2600)}});
+  if(!ch){toast('Not paired');return}
+  var at=pendAt=Date.now();
+  ch.send(o).then(function(ok){
+    if(!ok){toast('Not sent: '+(ch.lastSend||'no relay'),3500);pill();return}
+    setTimeout(function(){if(pendAt===at&&lastPresenter<at){noReply=true;pill();toast('Sent, but the Mac did not answer yet. Check the pair code.',3500)}else if(pendAt===at&&lastPresenter<at+3000&&Date.now()-lastPresenter>3000){}},3000);
+  });
 }
 $('next').addEventListener('click',function(){cmd({a:'next'})});
 $('prev').addEventListener('click',function(){cmd({a:'prev'})});
-$('sync').addEventListener('click',function(){if(ch){ch.reconnect();ch.send({a:'ping'});toast('Syncing…')}});
-function connect(keys){
+$('sync').addEventListener('click',function(){if(ch){noReply=false;ch.reconnect();ch.send({a:'ping'});toast('Syncing…');pill()}});
+function connect(k){
+  keys=k;$('code').textContent=k.code;
   $('login').classList.add('hide');$('app').classList.remove('hide');
   if(ch)ch.stop();
-  ch=new R.Channel(keys,'remote',{
+  ch=new R.Channel(k,'remote',{
     onstatus:function(live){pill();if(live)ch.send({a:'hello'})},
+    onchange:pill,
     onmessage:onMsg,
-    onerror:function(w){toast(w==='rate-limit'?'Relay rate limit, wait a moment':'Send failed, check network')}
+    onerror:function(w,d){toast(w==='rate-limit'?'Relay rate limit, wait a moment':'Send failed, check network',3000)}
   });
-  ch.start();pill();
-  clearInterval(hb);hb=setInterval(function(){pill();if(!document.hidden&&ch&&ch.live)ch.send({a:'ping'})},60000);
-  getWake();
+  ch.start();pill();getWake();
 }
-function leave(){sessionStorage.removeItem(KEY);if(ch){ch.stop();ch=null}clearInterval(hb);lastPresenter=0;cur=0;render();$('app').classList.add('hide');$('login').classList.remove('hide');$('pw').value='';$('pw').focus()}
+function leave(){sessionStorage.removeItem(KEY);if(ch){ch.stop();ch=null}lastPresenter=0;noReply=false;cur=0;render();$('app').classList.add('hide');$('login').classList.remove('hide');$('pw').value='';$('pw').focus()}
 $('chg').addEventListener('click',leave);
-async function pair(){
-  var pw=$('pw').value;if(pw.length<6){$('err').textContent='Use at least 6 characters.';return}
+$('showpw').addEventListener('change',function(e){$('pw').type=e.target.checked?'text':'password'});
+async function pair(e){
+  if(e)e.preventDefault();
+  var pw=R.normalizePassword($('pw').value);if(pw.length<6){$('err').textContent='Use at least 6 characters.';return}
   $('err').textContent='';$('go').disabled=true;
-  try{var keys=await R.deriveFromPassword(pw);sessionStorage.setItem(KEY,keys.raw);$('pw').value='';connect(keys)}
+  try{var k=await R.deriveFromPassword(pw);sessionStorage.setItem(KEY,k.raw);$('pw').value='';connect(k)}
+  catch(x){$('err').textContent='Could not derive the key: '+x.message}
   finally{$('go').disabled=false}
 }
-$('go').addEventListener('click',pair);
-$('pw').addEventListener('keydown',function(e){if(e.key==='Enter')pair()});
-var saved=sessionStorage.getItem(KEY);
-if(saved)R.deriveFromRaw(saved).then(connect).catch(function(){sessionStorage.removeItem(KEY)});
+$('lf').addEventListener('submit',pair);
+/* Pair by QR code: the presenter page puts the session key in the URL fragment (#k=...). */
+var m=location.hash.match(/^#k=([A-Za-z0-9_-]{80,100})$/);
+if(m){history.replaceState(null,'',location.pathname+location.search);
+  R.deriveFromRaw(m[1]).then(function(k){sessionStorage.setItem(KEY,k.raw);connect(k)}).catch(function(){$('err').textContent='That QR code is not valid. Type the password instead.'});
+}else{
+  var saved=sessionStorage.getItem(KEY);
+  if(saved)R.deriveFromRaw(saved).then(connect).catch(function(){sessionStorage.removeItem(KEY)});
+}
 
 /* Screen Wake Lock: keeps the phone awake while this page is open */
 async function getWake(){try{if('wakeLock' in navigator&&!wake&&!document.hidden){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',function(){wake=null})}}catch(e){}}
-document.addEventListener('visibilitychange',function(){if(!document.hidden&&ch){getWake();ch.reconnect();ch.send({a:'hello'})}});
-addEventListener('online',function(){if(ch){ch.reconnect();ch.send({a:'hello'})}});
+/* iOS suspends background pages and their network connections. Reconnect as soon as we are visible again. */
+var lastWakeAt=0;
+function resume(why){if(!ch||document.hidden||Date.now()-lastWakeAt<3000)return;lastWakeAt=Date.now();R.log('resume: '+why);getWake();ch.reconnect();ch.send({a:'hello'})}
+document.addEventListener('visibilitychange',function(){resume('visible')});
+addEventListener('pageshow',function(){resume('pageshow')});
+addEventListener('online',function(){resume('online')});
+addEventListener('focus',function(){resume('focus')});
+setInterval(pill,2000);
 
 /* Timer: state lives in localStorage so a page reload keeps it */
 var TK='slide-remote-timer',T;
